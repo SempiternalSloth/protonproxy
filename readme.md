@@ -3,7 +3,7 @@ A small Windows HTTP/HTTPS proxy for your home network. Chosen domains leave thr
 
 1. Download a WireGuard eg. (config from your [Proton account](https://account.proton.me/u/0/vpn/WireGuard).)
 2. Put the `.conf` file (any name) next to `protonproxy.exe`.
-3. Run the exe. Allow it through Windows Firewall on private networks.
+3. Run the exe. Allow it through Windows Firewall.
 4. Add your domains to `settings.txt` and restart, e.g. `domains=browserleaks.com,check-host.net`. Subdomains are included.
 5. On your phone, open the Wi-Fi proxy settings, choose **Automatic** and enter the URL the console prints, e.g. `http://my-pc.local`. Enter the username and password it shows if asked. It may only ask for password when you visit a url that is set within the settings
 6. To test, open `https://browserleaks.com/ip`: it should show the VPN location.

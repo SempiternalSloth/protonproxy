@@ -11,19 +11,20 @@ import (
 // them, so it starts a short-lived elevated copy of itself to do that once.
 
 const (
-	ruleName     = "protonproxy"
+	ruleName     = "protonproxy LAN"
 	firewallFlag = "-firewall" // argument for the elevated copy
 )
 
 // ensureFirewallRule allows inbound TCP on port from the local subnet, on
-// private networks only. Call it before listening, so Windows does not prompt.
+// private and public networks. Call it before opening any socket, so Windows
+// does not prompt.
 func ensureFirewallRule(port string) {
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
 	if !ruleExists(exe, port) {
-		fmt.Println("Adding a firewall rule (private networks, local subnet, port " + port + " only).")
+		fmt.Println("Adding a firewall rule (local subnet, port " + port + " only).")
 		fmt.Println("Windows will ask for admin approval once.")
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 		script := "Start-Process -Wait -WindowStyle Hidden -Verb RunAs -FilePath " + quote(exe) +
@@ -32,12 +33,6 @@ func ensureFirewallRule(port string) {
 		if !ruleExists(exe, port) {
 			fmt.Println("WARNING: the firewall rule was not added, so your phone may not be able to connect.")
 		}
-	}
-	out, err := exec.Command("powershell", "-NoProfile", "-Command",
-		"(Get-NetConnectionProfile).NetworkCategory").Output()
-	if err == nil && strings.Contains(string(out), "Public") {
-		fmt.Println("WARNING: a network is set to Public. If that is your home network, change it to")
-		fmt.Println("Private in Windows network settings, or your phone will be blocked.")
 	}
 }
 
@@ -62,5 +57,5 @@ func addFirewallRule(port string) {
 	// created by the Windows pop-up.
 	netsh("delete", "rule", "name=all", "dir=in", "program="+exe)
 	netsh("add", "rule", "name="+ruleName, "dir=in", "action=allow", "program="+exe,
-		"protocol=TCP", "localport="+port, "profile=private", "remoteip=localsubnet")
+		"protocol=TCP", "localport="+port, "profile=private,public", "remoteip=localsubnet")
 }

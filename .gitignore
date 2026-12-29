@@ -1,0 +1,5 @@
+*.conf
+settings.txt
+proxy.pac
+*.exe
+*.syso

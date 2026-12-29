@@ -24,4 +24,8 @@ A small Windows HTTP/HTTPS proxy for your home network. Chosen domains leave thr
 - When the program is not running set your proxy to **Off**, some phones won't load http with nothing at the automatic network location
 - The 4-digit login is only for convenience. Only run this on a network you trust and never port forward this.
 
+## Licence
+
+[MIT](LICENSE).
+
 Built on [wireguard-go](https://github.com/WireGuard/wireguard-go). Not affiliated with or endorsed by Proton AG or the WireGuard project. WireGuard is a registered trademark of Jason A. Donenfeld. Use in line with your VPN provider's terms and local law.

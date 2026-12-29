@@ -88,6 +88,9 @@ func main() {
 	confName := filepath.Base(confPath)
 	fmt.Println("Using config:", confName)
 
+	// Before anything opens a socket, so Windows does not show its own pop-up.
+	ensureFirewallRule(port)
+
 	tnet, err := startTunnel(wc, s.keepalive)
 	if err != nil {
 		fatal("Could not start the WireGuard tunnel:\n  " + err.Error() +
@@ -99,7 +102,6 @@ func main() {
 			"\nAlso check your internet connection.")
 	}
 
-	ensureFirewallRule(port)
 	ln, err := net.Listen("tcp4", s.listen) // IPv4 only, so the PAC script gets an IPv4 address
 	if err != nil {
 		fatal("Could not listen on " + s.listen + ":\n  " + err.Error() +

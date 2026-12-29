@@ -1,7 +1,7 @@
 # ProtonProxy
 A small Windows HTTP/HTTPS proxy for your home network. Chosen domains leave through a WireGuard tunnel (such as Proton VPN); everything else connects directly. No VPN adapter or app is needed on the PC or phone.
 
-1. Download a WireGuard eg.( config from your [Proton account](https://account.proton.me/u/0/vpn/WireGuard). )
+1. Download a WireGuard eg. (config from your [Proton account](https://account.proton.me/u/0/vpn/WireGuard).)
 2. Put the `.conf` file (any name) next to `protonproxy.exe`.
 3. Run the exe. Allow it through Windows Firewall on private networks.
 4. Add your domains to `settings.txt` and restart, e.g. `domains=browserleaks.com,check-host.net`. Subdomains are included.

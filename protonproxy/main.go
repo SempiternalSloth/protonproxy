@@ -107,11 +107,11 @@ func main() {
 		fatal("Could not listen on " + s.listen + ":\n  " + err.Error() +
 			"\nIs another copy (or Tor / wireproxy) already using that port?")
 	}
-
 	urlPort := ":" + port
 	if port == "80" {
 		urlPort = ""
 	}
+	fmt.Println()
 	fmt.Println("Phone proxy setup (Automatic / PAC URL):")
 	if h, err := os.Hostname(); err == nil {
 		fmt.Printf("  http://%s.local%s\n", strings.ToLower(h), urlPort)
@@ -119,6 +119,7 @@ func main() {
 	for _, ip := range lanAddrs() {
 		fmt.Printf("  http://%s%s  (if the name does not work)\n", ip, urlPort)
 	}
+	fmt.Println()
 	if len(s.domains) == 0 {
 		fmt.Println("PAC routing: no domains configured; all traffic is DIRECT")
 	} else {

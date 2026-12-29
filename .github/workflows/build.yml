@@ -41,27 +41,9 @@ jobs:
         run: |
           go build -trimpath -ldflags="-s -w" -o protonproxy.exe .
 
-      - name: Collect licences
-        env:
-          GOOS: windows
-          GOARCH: amd64
-        run: |
-          mkdir licenses
-          cp ../LICENSE licenses/protonproxy.txt
-          cp "$(go env GOROOT)/LICENSE" licenses/go.txt
-          go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | sort -u |
-          while read -r mod dir; do
-            for f in "$dir"/LICENSE* "$dir"/COPYING* "$dir"/NOTICE*; do
-              if [ -f "$f" ]; then cp "$f" "licenses/$(echo "$mod" | tr / _)-$(basename "$f")"; fi
-            done
-          done
-          chmod -R u+w licenses
-
       - name: Upload exe
         uses: actions/upload-artifact@v4
         with:
           name: protonproxy-windows
-          path: |
-            protonproxy/protonproxy.exe
-            protonproxy/licenses/
+          path: protonproxy/protonproxy.exe
           if-no-files-found: error

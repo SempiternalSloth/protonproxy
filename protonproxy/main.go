@@ -1,7 +1,7 @@
 // protonproxy: a tiny HTTP/HTTPS proxy whose traffic exits through a
 // WireGuard tunnel, e.g. a Proton VPN free server. No system VPN adapter needed.
 //
-// Put protonproxy.exe and proton.conf in the same folder and run it.
+// Put protonproxy.exe and a WireGuard .conf file in the same folder and run it.
 // On first run it creates settings.txt next to the exe.
 package main
 
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -56,37 +57,49 @@ type wgConf struct {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == firewallFlag {
+		addFirewallRule(os.Args[2])
+		return
+	}
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
 	dir := exeDir()
 	s, created := loadSettings(filepath.Join(dir, "settings.txt"))
 	if created {
 		fmt.Println("First run: created settings.txt in", dir)
+	}
+	if s.password == "" {
+		fmt.Println("Proxy login: off")
+	} else {
 		fmt.Println("Proxy username:", s.username)
 		fmt.Println("Proxy password:", s.password)
-		fmt.Println()
 	}
+	fmt.Println()
 
 	_, port, splitErr := net.SplitHostPort(s.listen)
 	if splitErr != nil {
 		fatal("Invalid listen address " + s.listen + ": " + splitErr.Error())
 	}
 
-	confPath := s.wireguard
-	if !filepath.IsAbs(confPath) {
-		confPath = filepath.Join(dir, confPath)
-	}
-	wc, err := parseWG(confPath)
+	confPath, wc, err := findConf(dir, s.wireguard)
 	if err != nil {
-		fatal("Could not use " + confPath + ":\n  " + err.Error() +
-			"\nSave your Proton WireGuard config there and run again.")
+		fatal("No usable WireGuard config:\n  " + err.Error() +
+			"\nPut your Proton .conf file (e.g. proton.conf) next to the exe and run again.")
 	}
+	confName := filepath.Base(confPath)
+	fmt.Println("Using config:", confName)
 
 	tnet, err := startTunnel(wc, s.keepalive)
 	if err != nil {
-		fatal("Could not start the WireGuard tunnel:\n  " + err.Error())
+		fatal("Could not start the WireGuard tunnel:\n  " + err.Error() +
+			"\nCheck " + confName + " (proton.conf) and your internet connection.")
 	}
-	selfTest(tnet)
+	if err := selfTest(tnet); err != nil {
+		fatal("The tunnel could not connect:\n  " + err.Error() +
+			"\nCheck " + confName + " (proton.conf): it may be expired or revoked." +
+			"\nAlso check your internet connection.")
+	}
 
+	ensureFirewallRule(port)
 	ln, err := net.Listen("tcp4", s.listen) // IPv4 only, so the PAC script gets an IPv4 address
 	if err != nil {
 		fatal("Could not listen on " + s.listen + ":\n  " + err.Error() +
@@ -150,18 +163,21 @@ func loadSettings(path string) (*settings, bool) {
 	s := &settings{
 		listen:    "0.0.0.0:80",
 		username:  "proxy",
-		wireguard: "proton.conf",
+		wireguard: "",
 		keepalive: 0,
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		s.password = randomHex(12)
+		s.username = randomDigits(4)
+		s.password = randomDigits(4)
+		s.domains = []string{"browserleaks.com"}
 		text := fmt.Sprintf("# protonproxy settings. Edit, then restart.\n"+
 			"# Leave password empty to turn the login off (not recommended).\n"+
-			"listen=%s\nusername=%s\npassword=%s\nwireguard=%s\n"+
+			"listen=%s\nusername=%s\npassword=%s\n"+
+			"# Config file name. Empty = use any .conf next to the exe.\nwireguard=%s\n"+
 			"# Seconds between keepalive packets. 0 = off.\nkeepalive=%d\n"+
 			"# Comma-separated domains routed through WireGuard. Subdomains are included.\n"+
-			"domains=\n",
+			"domains=browserleaks.com\n",
 			s.listen, s.username, s.password, s.wireguard, s.keepalive)
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			fatal("Could not create " + path + ":\n  " + err.Error())
@@ -216,15 +232,54 @@ func loadSettings(path string) (*settings, bool) {
 	return s, false
 }
 
-func randomHex(n int) string {
+func randomDigits(n int) string {
 	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		fatal("Could not generate a password: " + err.Error())
+	for i := range b {
+		d, err := rand.Int(rand.Reader, big.NewInt(10))
+		if err != nil {
+			fatal("Could not generate a login: " + err.Error())
+		}
+		b[i] = '0' + byte(d.Int64())
 	}
-	return hex.EncodeToString(b)
+	return string(b)
 }
 
 // ---- WireGuard config ----
+
+// findConf uses the file named in settings.txt if it exists, otherwise the
+// first valid .conf file (alphabetically) in dir.
+func findConf(dir, name string) (string, *wgConf, error) {
+	if name != "" {
+		path := name
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		if _, err := os.Stat(path); err == nil {
+			wc, err := parseWG(path)
+			if err != nil {
+				return "", nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+			}
+			return path, wc, nil
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	problem := errors.New("no .conf file found")
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".conf") {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		wc, err := parseWG(path)
+		if err == nil {
+			return path, wc, nil
+		}
+		problem = fmt.Errorf("%s: %w", e.Name(), err)
+	}
+	return "", nil, problem
+}
 
 func parseWG(path string) (*wgConf, error) {
 	data, err := os.ReadFile(path)
@@ -341,23 +396,39 @@ func startTunnel(wc *wgConf, keepalive int) (*netstack.Net, error) {
 	return tnet, nil
 }
 
-// selfTest asks ipinfo.io (through the tunnel) which country we exit from.
-func selfTest(tnet *netstack.Net) {
+// selfTest checks that traffic passes through the tunnel, retrying in case the
+// network is still coming up (e.g. just after logging in).
+func selfTest(tnet *netstack.Net) error {
 	client := &http.Client{
-		Timeout:   20 * time.Second,
+		Timeout:   10 * time.Second,
 		Transport: &http.Transport{DialContext: tnet.DialContext},
 	}
-	req, _ := http.NewRequest("GET", "https://ipinfo.io/country", nil)
-	req.Header.Set("User-Agent", "curl/8.0")
-	resp, err := client.Do(req)
-	if err != nil {
-		fmt.Println("WARNING: tunnel test failed:", err)
-		fmt.Println("The proxy will still start, but check proton.conf if pages do not load.")
-		return
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		fmt.Printf("Testing tunnel (%d/3)...\n", attempt)
+		var resp *http.Response
+		if resp, err = client.Get("https://ipinfo.io/country"); err == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				fmt.Println("Tunnel OK. Exit country:", strings.TrimSpace(string(body)))
+			} else {
+				fmt.Println("Tunnel OK.")
+			}
+			return nil
+		}
+		// ipinfo.io itself may be down, so try a plain connection too.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		c, dialErr := tnet.DialContext(ctx, "tcp", "1.1.1.1:443")
+		cancel()
+		if dialErr == nil {
+			c.Close()
+			fmt.Println("Tunnel OK.")
+			return nil
+		}
+		time.Sleep(2 * time.Second)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
-	fmt.Println("Tunnel OK. Exit country:", strings.TrimSpace(string(body)))
+	return err
 }
 
 // ---- proxy and PAC hosting ----

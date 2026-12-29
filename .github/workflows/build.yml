@@ -1,0 +1,49 @@
+name: Build protonproxy.exe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: protonproxy
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Fetch dependencies
+        run: |
+          if [ ! -f go.mod ]; then
+            go mod init protonproxy
+          fi
+          go get golang.zx2c4.com/wireguard@latest
+          go mod tidy
+          go mod download
+
+      - name: Build Windows exe
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags="-s -w" -o protonproxy.exe .
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: protonproxy-windows
+          path: protonproxy/protonproxy.exe
+          if-no-files-found: error
